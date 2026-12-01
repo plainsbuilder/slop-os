@@ -105,6 +105,9 @@ public:
       virtual void onTraceRecv(mesh::Packet *pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                                const uint8_t *path_snrs, const uint8_t *path_hashes, uint8_t path_len) { }
       virtual void onRawDataRecv(mesh::Packet *pkt) { }
+#ifdef UI_ECHO_COUNTER
+      virtual void onEchoHeard() { }   // our last sent text heard being retransmitted
+#endif
       virtual ~Listener() { }
   };
 
@@ -145,6 +148,9 @@ protected:
   void sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pkt, uint32_t delay_millis=0) override;
 
   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
+#ifdef UI_ECHO_COUNTER
+  void logTx(mesh::Packet* packet, int len) override;
+#endif
   bool isAutoAddEnabled() const override;
   bool shouldAutoAddContactType(uint8_t type) const override;
   bool shouldOverwriteWhenFull() const override;
@@ -229,6 +235,13 @@ public:
   // helpers, short-cuts
   void saveChannels() { _store->saveChannels(this); }
   void saveContacts();
+
+#ifdef UI_ECHO_COUNTER
+  // signature of the last text we sent, to count repeaters echoing it
+  uint32_t echo_hash = 0;
+  uint16_t echo_len = 0;
+  unsigned long echo_time = 0;
+#endif
 
 private:
   void writeOKFrame();

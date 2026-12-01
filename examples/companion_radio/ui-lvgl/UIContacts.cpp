@@ -244,6 +244,10 @@ void UITask::buildContactOverlays() {
   lv_obj_set_style_text_color(detail_title, lv_color_hex(COL_ACCENT), 0);
   lv_obj_set_style_text_font(detail_title, &lv_font_montserrat_16, 0);
   lv_obj_align(detail_title, LV_ALIGN_TOP_LEFT, 0, 0);
+#ifdef UI_SLOP_OS
+  lv_obj_set_width(detail_title, 210);   // leaves room for the node ID on the right
+  lv_label_set_long_mode(detail_title, LV_LABEL_LONG_DOT);
+#endif
 
   detail_info = lv_label_create(detail_scr);
   lv_label_set_text(detail_info, "");
@@ -503,6 +507,9 @@ void UITask::openContactDetail(int contact_idx) {
   lv_label_set_text(detail_remove_lbl, LV_SYMBOL_TRASH " Remove");
 
   lv_label_set_text(detail_title, c.name);
+#ifdef UI_SLOP_OS
+  slopContactId(detail_scr, c.id.pub_key);   // node ID in JetBrains Mono
+#endif
 
   const char* type_s = c.type == ADV_TYPE_CHAT ? "chat node"
                      : c.type == ADV_TYPE_REPEATER ? "repeater"

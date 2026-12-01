@@ -27,6 +27,15 @@ void buildSplash() {
   lv_obj_remove_flag(splash_scr, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(splash_scr, LV_OBJ_FLAG_CLICKABLE);   // eat taps during boot
 
+#ifdef UI_SLOP_OS
+  {
+    char vbuf[48];
+    snprintf(vbuf, sizeof(vbuf), "%s (%s)", SLOP_VERSION, FIRMWARE_VERSION);
+    slopBuildSplash(splash_scr, vbuf);
+    lv_timer_create(splash_dismiss_cb, 2500, NULL);
+    return;
+  }
+#endif
   lv_obj_t* title = lv_image_create(splash_scr);
   lv_image_set_src(title, meshcoreLogoImage());
   lv_obj_set_style_image_recolor(title, lv_color_hex(COL_ACCENT), 0);
@@ -156,6 +165,14 @@ static void about_open_cb(lv_event_t* e) {
     "Long-press a contact or channel for options.\n"
     "Advert = announce this node to the mesh.",
     FIRMWARE_VERSION, FIRMWARE_BUILD_DATE, the_mesh.getNodeName(), hex, hex + 32);
+#ifdef UI_SLOP_OS
+  {
+    size_t used = strlen(buf);
+    snprintf(buf + used, sizeof(buf) - used, "\n\n" SLOP_APP_NAME " " SLOP_VERSION " " SLOP_BULLET
+             " Made with " E_PURPLE_HEART);
+  }
+  lv_obj_set_style_text_font(about_lbl, slopFontMono(), 0);   // looks technical
+#endif
   lv_label_set_text(about_lbl, buf);
   lv_obj_remove_flag(about_scr, LV_OBJ_FLAG_HIDDEN);
 }
@@ -202,13 +219,21 @@ static void wizNameKbShown(bool shown) {
 
 static void wizShowStep(int s) {
   wiz_step = s;
+#ifdef UI_SLOP_OS
+  static const char* titles[3] = {"Welcome to " SLOP_APP_NAME, "Name your node", "Set your timezone"};
+#else
   static const char* titles[3] = {"Welcome to MeshCore", "Name your node", "Set your timezone"};
+#endif
   lv_label_set_text(wiz_title, titles[s]);
   for (int i = 0; i < 3; i++) {
     if (i == s) lv_obj_remove_flag(wiz_steps[i], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(wiz_steps[i], LV_OBJ_FLAG_HIDDEN);
   }
+#ifdef UI_SLOP_OS
+  lv_label_set_text(wiz_next_lbl, s == 2 ? LV_SYMBOL_OK " Finish" : s == 0 ? "Get Started " LV_SYMBOL_RIGHT : "Next " LV_SYMBOL_RIGHT);
+#else
   lv_label_set_text(wiz_next_lbl, s == 2 ? LV_SYMBOL_OK " Finish" : "Next " LV_SYMBOL_RIGHT);
+#endif
   if (s != 1) wizNameKbShown(false);
 }
 static void wiz_next_cb(lv_event_t* e) {
@@ -358,6 +383,9 @@ void buildPolishOverlays() {
     lv_obj_t* params = lv_label_create(b);
     lv_obj_set_style_text_font(params, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(params, lv_color_hex(COL_MUTED), 0);
+#ifdef UI_SLOP_OS
+    lv_obj_set_style_text_font(params, slopFont(10), 0);   // fits inside the pill
+#endif
     lv_label_set_text(params, detail);
     lv_obj_align(params, LV_ALIGN_BOTTOM_MID, 0, -2);
     wiz_preset_btns[i] = b;
@@ -476,6 +504,11 @@ void UITask::showToast(const char* text) {
   lv_obj_set_style_pad_all(toast, 8, 0);
   lv_obj_align(toast, LV_ALIGN_TOP_MID, 0, 30);
   lv_obj_t* lbl = lv_label_create(toast);
+#ifdef UI_SLOP_OS
+  lv_label_set_text(lbl, slopToastText(text));
+  slopToastStyle(toast, lbl);
+#else
   lv_label_set_text(lbl, text);
+#endif
   lv_timer_create(toast_del_cb, 2000, toast);
 }

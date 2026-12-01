@@ -288,7 +288,36 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
   return _prefs.multi_acks;
 }
 
+#ifdef UI_ECHO_COUNTER
+static uint32_t fnv1aHash(const uint8_t* data, int len) {
+  uint32_t h = 2166136261u;
+  for (int i = 0; i < len; i++) {
+    h ^= data[i];
+    h *= 16777619u;
+  }
+  return h;
+}
+
+void MyMesh::logTx(mesh::Packet* packet, int len) {
+  // remember the payload signature of outgoing text so the UI can count
+  // repeaters echoing it (payload bytes survive retransmission unchanged)
+  uint8_t t = packet->getPayloadType();
+  if (_listener != NULL && (t == PAYLOAD_TYPE_TXT_MSG || t == PAYLOAD_TYPE_GRP_TXT) && packet->payload_len > 0) {
+    echo_hash = fnv1aHash(packet->payload, packet->payload_len);
+    echo_len = packet->payload_len;
+    echo_time = millis();
+  }
+}
+#endif
+
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+#ifdef UI_ECHO_COUNTER
+  // the payload sits at the tail of the frame; a match on the last echo_len
+  // bytes means a neighbour just retransmitted our message
+  if (_listener != NULL && echo_len > 0 && len > (int) echo_len && millis() - echo_time < 60000) {
+    if (fnv1aHash(&raw[len - echo_len], echo_len) == echo_hash) _listener->onEchoHeard();
+  }
+#endif
   if (_serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
     int i = 0;
     out_frame[i++] = PUSH_CODE_LOG_RX_DATA;

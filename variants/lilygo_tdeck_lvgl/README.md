@@ -66,3 +66,27 @@ and still builds alongside this one.
    radio init failures while the UI redraws.
 3. **Backlight steps** — brightness uses LilyGo's 16-step pulse scheme on GPIO42.
 4. **Battery reading** against a meter.
+
+## Slop OS (satire build)
+
+`env:LilyGo_TDeck_slop_lvgl` is the standalone build wearing a deliberately
+over-the-top "AI slop" skin: gradients, glow rings, drifting blobs, a fake
+dashboard, confetti on send, a send mini-game, achievements and hot takes.
+The mesh firmware underneath is the same: messaging, contacts, map, settings,
+repeater admin and power saving all work as in the normal build, and every
+number on screen is real. It's opt-in (`-D UI_SLOP_OS=1`); the normal envs
+are unchanged.
+
+```
+pio run -e LilyGo_TDeck_slop_lvgl
+```
+
+The skin lives in `examples/companion_radio/ui-lvgl/Slop*.{h,cpp}`, with fonts,
+icons, emoji and art in `ui-lvgl/slop/` (see `slop/LICENSES.md`; regenerate with
+`slop/gen_fonts.sh` and `slop/gen_assets.py`). The boot sound and "Brainrot"
+alert clips are a local-only asset that isn't in git: without
+`slop/slop_meme.c` the build simply has no audio options.
+
+`env:LilyGo_TDeck_slop_tour` is a dev-only variant that steps through every
+screen after boot and streams screenshots over USB (`ui-lvgl/SlopTour.cpp`).
+Don't leave it on a device.

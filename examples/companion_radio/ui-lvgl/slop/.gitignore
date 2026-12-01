@@ -1,0 +1,5 @@
+# Meme audio for the boot sound / Brainrot alerts: local only, never committed.
+# Put the source at meme.wav and run gen_assets.py; the build picks up
+# slop_meme.c when it is here and leaves the audio options out when it isn't.
+meme.wav
+slop_meme.c

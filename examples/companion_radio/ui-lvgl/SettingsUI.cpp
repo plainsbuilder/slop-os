@@ -8,9 +8,19 @@
 #include <SPIFFS.h>
 #include "SdCard.h"
 
+#include "SlopOS.h"
+
+#ifdef UI_SLOP_OS
+#define S_COL_BG     SLOP_BG
+#define S_COL_CARD   SLOP_CARD
+#define S_COL_ACCENT SLOP_VIOLET
+#define S_COL_MUTED  SLOP_TEXT_2
+#else
+#define S_COL_BG     0x0A1020
 #define S_COL_CARD   0x16233B
 #define S_COL_ACCENT 0x58B4FF
 #define S_COL_MUTED  0x8FA3BF
+#endif
 #define S_KB_H 160
 
 #define TX_MIN 2
@@ -476,7 +486,7 @@ static lv_obj_t* makeRow(lv_obj_t* parent, const char* title, lv_event_cb_t cb, 
 static lv_obj_t* makeDialog(const char* none) {
   lv_obj_t* scr = lv_obj_create(lv_layer_top());
   lv_obj_set_size(scr, 320, 240);
-  lv_obj_set_style_bg_color(scr, lv_color_hex(0x0A1020), 0);
+  lv_obj_set_style_bg_color(scr, lv_color_hex(S_COL_BG), 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(scr, 0, 0);
   lv_obj_set_style_radius(scr, 0, 0);

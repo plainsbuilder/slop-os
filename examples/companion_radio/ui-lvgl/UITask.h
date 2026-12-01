@@ -42,6 +42,13 @@ class UITask : public AbstractUITask {
   bool _rep_logging_in = false;
   uint32_t _stats_tag = 0;   // outstanding status request, matched in onUnhandledResponse
 
+#ifdef UI_ECHO_COUNTER
+  // repeat-echo counter for the last sent message (shown beside its bubble)
+  int _echo_count = 0;
+  unsigned long _echo_window_end = 0;
+  uint32_t _echo_msg_ts = 0;   // which bubble the counter belongs to
+#endif
+
   // trace route state (contact detail Trace button)
   uint32_t _trace_tag = 0;
   unsigned long _trace_started = 0;
@@ -109,6 +116,9 @@ public:
   void onQueueSizeChanged(int msgcount) override;
   void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
   void onACKRecv(uint32_t ack_crc) override;
+#ifdef UI_ECHO_COUNTER
+  void onEchoHeard() override;
+#endif
   bool onUnhandledResponse(const ContactInfo& from, uint32_t tag, const uint8_t* data, uint8_t len) override;
   void onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                    const uint8_t* path_snrs, const uint8_t* path_hashes, uint8_t path_len) override;

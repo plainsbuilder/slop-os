@@ -8,6 +8,9 @@
 #include <esp_heap_caps.h>
 #include "SdCard.h"
 #include "DisplayFlush.h"
+#ifdef UI_SLOP_OS
+  #include "SlopSound.h"
+#endif
 #ifndef STANDALONE_NO_BT
   #include <BLEDevice.h>
 #endif
@@ -46,6 +49,16 @@ static lv_obj_t* tab_contacts;
 static lv_obj_t* tab_map;
 static lv_obj_t* tab_node;
 static lv_obj_t* tab_settings;
+#ifdef UI_SLOP_OS
+static lv_obj_t* tab_home;   // the AI dashboard
+#define TAB_IDX_MAP      SLOP_TAB_MAP
+#define TAB_IDX_SETTINGS SLOP_TAB_SETTINGS
+#define STATUS_BAR_H     28
+#else
+#define TAB_IDX_MAP      2
+#define TAB_IDX_SETTINGS 3
+#define STATUS_BAR_H     22
+#endif
 // add-channel dialog
 static lv_obj_t* addch_scr;
 static lv_obj_t* addch_name_ta;
@@ -177,6 +190,9 @@ static void submitField(lv_obj_t* kb, lv_obj_t* ta) {
 }
 
 static void physicalKey(uint8_t key) {
+#ifdef UI_SLOP_OS
+  if (slopGameInput(key == '\r' || key == '\n' || key == ' ')) return;   // mini-game ate it
+#endif
   lv_obj_t* kb = NULL;
   lv_obj_t* ta = editTarget(&kb);
 
@@ -202,6 +218,9 @@ static void physicalKey(uint8_t key) {
         ta = editTarget(&kb);
       }
       if (ta != NULL) lv_textarea_add_char(ta, (uint32_t) key);
+#ifdef UI_SLOP_OS
+      if (ta != NULL) slopAch(slopach::Event::Key, 0);
+#endif
       break;
     case nav::KeyAction::Select:
       navSelect();
@@ -230,6 +249,9 @@ static nav::ClickTracker tb_click(TRACKBALL_LONG_PRESS_MS);
 // trackball click: submits the field when the field itself has focus,
 // otherwise presses the focused widget (button, row, switch, tab...)
 static void trackballSelect() {
+#ifdef UI_SLOP_OS
+  if (slopGameInput(true)) return;
+#endif
   lv_obj_t* kb = NULL;
   lv_obj_t* ta = editTarget(&kb);
   if (ta != NULL && navFocused() == ta) {
@@ -331,6 +353,17 @@ static void screenOnCpuTick() {
 
 static void screenPower(bool asleep) {
   screen_is_off = asleep;
+#ifdef UI_SLOP_OS
+  slopSetAsleep(asleep);   // glow rings, blobs and dots stop redrawing a dark screen
+  static unsigned long off_since = 0;
+  if (asleep && off_since == 0) {
+    off_since = millis();
+    slopGameDismiss();
+  } else if (!asleep && off_since != 0) {
+    slopAch(slopach::Event::ScreenOff, millis() - off_since);   // touch grass
+    off_since = 0;
+  }
+#endif
   uint32_t mhz = 240;
   if (asleep) {
     mhz = 80;
@@ -560,6 +593,9 @@ static void tabview_changed_cb(lv_event_t* e) {
   ui->refreshNodeTab();
   mapViewRefresh();
   settingsRefreshRows();
+#ifdef UI_SLOP_OS
+  slopTabChanged(tabview);
+#endif
 }
 
 static void advert_btn_cb(lv_event_t* e) {
@@ -685,6 +721,9 @@ void UITask::begin(DisplayDriver* display_drv, SensorManager* sensors, NodePrefs
   _node_prefs = node_prefs;
 
   chatStoreLoad();
+#ifdef UI_SLOP_OS
+  slopAchLoad();
+#endif
   repeaterStateLoad();
   qrLoad();
   brightLoad();
@@ -713,6 +752,9 @@ void UITask::begin(DisplayDriver* display_drv, SensorManager* sensors, NodePrefs
 
   lv_theme_default_init(disp, lv_color_hex(COL_ACCENT), lv_color_hex(COL_ACCENT_D),
                         true /* dark */, &fa_icons_14);
+#ifdef UI_SLOP_OS
+  slopThemeInstall(disp);   // fonts + slop theme layer, before any widget exists
+#endif
 
   buildShell();
   buildRepeaterScr();
@@ -721,6 +763,12 @@ void UITask::begin(DisplayDriver* display_drv, SensorManager* sensors, NodePrefs
   sleepShieldBuild();
   buildPolishOverlays();   // wizard / about / banner / channel options
   buildSplash();
+#ifdef UI_SLOP_OS
+  slopPolishTree(tab_settings);   // cards, Material icons, emoji headings
+  slopBuildOverlays(tab_map);     // Global Mesh pill, boot count-up
+  slopGameBuild();                // send mini-game + Achievements screen
+  slopWatchPanels();              // slide-in + random font size on every panel
+#endif
   kbGhostAll();   // physical-keyboard boards: on-screen keyboards never draw
   display.lgfxDevice()->setBrightness(brightRaw());   // apply stored brightness
   refreshChatsTab();
@@ -736,6 +784,11 @@ void UITask::begin(DisplayDriver* display_drv, SensorManager* sensors, NodePrefs
     board.setGnssPower(false);   // GPS disabled: cut the receiver's rail
   }
   board.setGrovePower(grove_on);
+#ifdef UI_SLOP_OS
+  // on by default after a fresh flash, whatever the Sounds switch says; only
+  // the Boot sound switch turns it off
+  slopPlayBootSound();
+#endif
 }
 
 // add-channel dialog, reached from the Chats tab
@@ -821,36 +874,65 @@ void UITask::buildShell() {
 
   // --- status bar ---
   status_bar = lv_obj_create(scr);
-  lv_obj_set_size(status_bar, 320, 22);
+  lv_obj_set_size(status_bar, 320, STATUS_BAR_H);
   lv_obj_align(status_bar, LV_ALIGN_TOP_MID, 0, 0);
   lv_obj_set_style_bg_color(status_bar, lv_color_hex(COL_CARD), 0);
   lv_obj_set_style_border_width(status_bar, 0, 0);
   lv_obj_set_style_radius(status_bar, 0, 0);
   lv_obj_set_style_pad_all(status_bar, 2, 0);
   lv_obj_remove_flag(status_bar, LV_OBJ_FLAG_SCROLLABLE);
+#ifdef UI_SLOP_OS
+  slopGradientBg(status_bar, SLOP_VIOLET, SLOP_BLUE, LV_GRAD_DIR_HOR);   // gradient header
+  lv_obj_set_style_pad_hor(status_bar, 6, 0);
+#endif
 
   lbl_node_name = lv_label_create(status_bar);
   lv_label_set_text(lbl_node_name, _node_prefs ? _node_prefs->node_name : "MeshCore");
   lv_obj_set_style_text_color(lbl_node_name, lv_color_hex(COL_ACCENT), 0);
   lv_obj_align(lbl_node_name, LV_ALIGN_LEFT_MID, 4, 0);
+#ifdef UI_SLOP_OS
+  lv_label_set_text(lbl_node_name, "--:--");   // the top bar shows the time
+  lv_obj_set_style_text_font(lbl_node_name, slopFontSemi14(), 0);
+  lv_obj_set_style_text_color(lbl_node_name, lv_color_white(), 0);
+#endif
 
   lbl_status_right = lv_label_create(status_bar);
   lv_label_set_text(lbl_status_right, "");
   lv_obj_set_style_text_color(lbl_status_right, lv_color_hex(COL_MUTED), 0);
   lv_obj_align(lbl_status_right, LV_ALIGN_RIGHT_MID, -4, 0);
+#ifdef UI_SLOP_OS
+  lv_obj_set_style_text_font(lbl_status_right, slopFont(11), 0);
+  lv_obj_set_style_text_color(lbl_status_right, lv_color_white(), 0);
+  slopE2eeBadge(status_bar);
+#endif
 
   // --- tabview ---
   tabview = lv_tabview_create(scr);
-  lv_obj_set_size(tabview, 320, 240 - 22);
+  lv_obj_set_size(tabview, 320, 240 - STATUS_BAR_H);
   lv_obj_align(tabview, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_tabview_set_tab_bar_position(tabview, LV_DIR_BOTTOM);
-  lv_tabview_set_tab_bar_size(tabview, 36);   // icons only
   lv_obj_set_style_bg_color(tabview, lv_color_hex(COL_BG), 0);
 
+#ifdef UI_SLOP_OS
+  // 5 tabs, icon + label on each, 48 of the 240 px
+  lv_tabview_set_tab_bar_size(tabview, 48);
+  tab_home     = lv_tabview_add_tab(tabview, "AI");
+  tab_chats    = lv_tabview_add_tab(tabview, "Chat");
+  tab_contacts = lv_tabview_add_tab(tabview, "Nodes");
+  tab_map      = lv_tabview_add_tab(tabview, "Map");
+  tab_settings = lv_tabview_add_tab(tabview, "Settings");
+  slopBuildTabBar(tabview);
+  slopBuildDashboard(tab_home, tabview);
+  lv_obj_set_style_text_font(tab_chats, slopFont(16), 0);      // twelve font sizes,
+  lv_obj_set_style_text_font(tab_contacts, slopFont(13), 0);   // one per screen-ish
+  lv_obj_set_style_text_font(tab_map, slopFont(12), 0);
+#else
+  lv_tabview_set_tab_bar_size(tabview, 36);   // icons only
   tab_chats    = lv_tabview_add_tab(tabview, LV_SYMBOL_ENVELOPE);
   tab_contacts = lv_tabview_add_tab(tabview, SYMBOL_ADDR_BOOK);
   tab_map      = lv_tabview_add_tab(tabview, LV_SYMBOL_GPS);
   tab_settings = lv_tabview_add_tab(tabview, LV_SYMBOL_SETTINGS);
+#endif
   lv_obj_add_event_cb(tabview, tabview_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
   // tab switching via the tab bar only; swipe gestures belong to the content
   // (map panning especially) and were causing accidental page swaps
@@ -861,6 +943,9 @@ void UITask::buildShell() {
   mapViewBuild(tab_map, _sensors, this);
   buildSettingsTab(tab_settings);
   buildThreadScr();
+#ifdef UI_SLOP_OS
+  slopTabChanged(tabview);   // glow ring onto the dashboard tab
+#endif
 }
 
 void UITask::buildChatsTab(lv_obj_t* parent) {
@@ -892,6 +977,18 @@ static void tone_dd_cb(lv_event_t* e) {
   soundSetToneStyle((int) lv_dropdown_get_selected(dd));
   soundMessageTone();   // instant preview of the chosen alert
 }
+
+#ifdef UI_SLOP_OS
+static void game_switch_cb(lv_event_t* e) {
+  slopSetGameEnabled(lv_obj_has_state((lv_obj_t*) lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void boot_sound_switch_cb(lv_event_t* e) {
+  bool on = lv_obj_has_state((lv_obj_t*) lv_event_get_target(e), LV_STATE_CHECKED);
+  slopSetBootSound(on);
+  ui->showToast(on ? "Boot sound on (plays at next boot)" : "Boot sound off");
+}
+#endif
 
 static void ble_switch_cb(lv_event_t* e) {
   bool on = lv_obj_has_state((lv_obj_t*) lv_event_get_target(e), LV_STATE_CHECKED);
@@ -978,9 +1075,54 @@ void UITask::buildSettingsTab(lv_obj_t* parent) {
   lv_obj_t* tone_dd = lv_dropdown_create(row);
   lv_obj_set_size(tone_dd, 140, 32);
   lv_obj_align(tone_dd, LV_ALIGN_RIGHT_MID, -4, 0);
+#ifdef UI_SLOP_OS
+  lv_dropdown_set_options(tone_dd, slopMemeAudio() ? "Classic\nChirp\nDing dong\nTrill\nRise\nAlarm\n"
+                                                     "Brainrot 1\nBrainrot 2\nBrainrot 3\nBrainrot 4"
+                                                   : "Classic\nChirp\nDing dong\nTrill\nRise\nAlarm");
+#else
   lv_dropdown_set_options(tone_dd, "Classic\nChirp\nDing dong\nTrill\nRise\nAlarm");
+#endif
   lv_dropdown_set_selected(tone_dd, soundGetToneStyle());
   lv_obj_add_event_cb(tone_dd, tone_dd_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+#ifdef UI_SLOP_OS
+  // the boot sound is the loud one: flipping the switch plays nothing (it is
+  // heard on the next boot). No row at all in a build without the clips.
+  if (slopMemeAudio()) {
+  row = lv_obj_create(parent);
+  lv_obj_set_size(row, LV_PCT(100), 36);
+  lv_obj_set_style_bg_color(row, lv_color_hex(COL_CARD), 0);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lbl = lv_label_create(row);
+  lv_label_set_text(lbl, LV_SYMBOL_AUDIO " Boot sound (loud)");
+  lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 4, 0);
+  sw = lv_switch_create(row);
+  lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -4, 0);
+  if (slopBootSoundEnabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(sw, boot_sound_switch_cb, LV_EVENT_VALUE_CHANGED, NULL);
+  }
+
+  row = lv_obj_create(parent);
+  lv_obj_set_size(row, LV_PCT(100), 36);
+  lv_obj_set_style_bg_color(row, lv_color_hex(COL_CARD), 0);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lbl = lv_label_create(row);
+  lv_label_set_text(lbl, LV_SYMBOL_PLAY " Send mini-game");
+  lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 4, 0);
+  sw = lv_switch_create(row);
+  lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -4, 0);
+  if (slopGameEnabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(sw, game_switch_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+  lv_obj_t* ach_btn = lv_button_create(parent);
+  lv_obj_set_size(ach_btn, LV_PCT(100), 36);
+  lv_obj_add_event_cb(ach_btn, [](lv_event_t*) { slopAchOpen(); }, LV_EVENT_CLICKED, NULL);
+  lbl = lv_label_create(ach_btn);
+  lv_label_set_text(lbl, LV_SYMBOL_LIST " Achievements");
+  lv_obj_center(lbl);
+#endif
 
   row = lv_obj_create(parent);
   lv_obj_set_size(row, LV_PCT(100), 36);
@@ -1208,6 +1350,27 @@ void UITask::buildSettingsTab(lv_obj_t* parent) {
 }
 
 void UITask::refreshStatusBar() {
+#ifdef UI_SLOP_OS
+  {
+    char clock[16] = "--:--";
+    uint32_t now = rtc_clock.getCurrentTime();
+    if (now > 1600000000UL) {
+      time_t local = (time_t) now + (time_t) settingsTzOffset() * 3600;
+      struct tm tmv;
+      gmtime_r(&local, &tmv);
+      if (clock_12h) {
+        int h12 = tmv.tm_hour % 12; if (h12 == 0) h12 = 12;
+        snprintf(clock, sizeof(clock), "%d:%02d %s", h12, tmv.tm_min, tmv.tm_hour < 12 ? "am" : "pm");
+      } else {
+        snprintf(clock, sizeof(clock), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+      }
+    }
+    slopStatusBar(lbl_node_name, lbl_status_right, clock, battPercent(getBattMilliVolts()),
+                  _board->isExternalPowered());
+    slopSetChatsBadge(tabview, chatStoreUnreadTotal());
+    return;
+  }
+#endif
   char buf[64];
 
   // clock, once the RTC has real time (GPS fix or phone connection syncs it)
@@ -1256,6 +1419,12 @@ void UITask::refreshStatusBar() {
 
 void UITask::refreshChatsTab() {
   lv_obj_clean(chats_list);
+#ifdef UI_SLOP_OS
+  lv_obj_t* hdr = lv_list_add_text(chats_list, "ACTIVE CHANNELS");
+  lv_obj_set_style_text_letter_space(hdr, 3, 0);
+  lv_obj_set_style_text_font(hdr, slopFont(10), 0);
+  lv_obj_set_style_text_align(hdr, LV_TEXT_ALIGN_CENTER, 0);
+#endif
   int n = chatStoreThreads(chats_row_keys, MAX_THREAD_ROWS);
   for (int i = 0; i < n; i++) {
     char label[64];
@@ -1302,7 +1471,11 @@ void UITask::refreshChatsTab() {
     n++;
   }
   if (n == 0) {
+#ifdef UI_SLOP_OS
+    slopEmptyState(chats_list);
+#else
     lv_list_add_text(chats_list, "No chats yet - pick a contact");
+#endif
   }
   lv_obj_t* add_btn = lv_list_add_button(chats_list, LV_SYMBOL_PLUS, "Add channel");
   lv_obj_set_style_text_color(add_btn, lv_color_hex(COL_MUTED), 0);
@@ -1347,7 +1520,11 @@ void UITask::refreshNodeTab() {
 }
 
 void UITask::nodeNameChanged() {
+#ifdef UI_SLOP_OS
+  refreshStatusBar();   // the slop top bar shows the time, not the name
+#else
   if (_node_prefs != NULL) lv_label_set_text(lbl_node_name, _node_prefs->node_name);
+#endif
 }
 
 void UITask::onQueueSizeChanged(int msgcount) {
@@ -1377,6 +1554,9 @@ void UITask::onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& channel_det
 
 void UITask::onACKRecv(uint32_t ack_crc) {
   if (chatStoreAck(ack_crc)) {
+#ifdef UI_SLOP_OS
+    slopAch(slopach::Event::Ack, 0);
+#endif
     if (threadOpen()) refreshThread();
   }
 }
@@ -1439,6 +1619,9 @@ void UITask::loop() {
 #endif
   lv_timer_handler();
   chatStoreFlushLoop();
+#ifdef UI_SLOP_OS
+  slopAchTick();
+#endif
 
   if (millis() > _next_status_refresh) {
     refreshStatusBar();
@@ -1452,11 +1635,16 @@ void UITask::loop() {
           break;
         }
       }
-    } else if (lv_tabview_get_tab_active(tabview) == 3) {   // Settings: telemetry card
+    } else if (lv_tabview_get_tab_active(tabview) == TAB_IDX_SETTINGS) {   // Settings: telemetry card
       refreshNodeTab();
-    } else if (lv_tabview_get_tab_active(tabview) == 2) {   // Map tab: track GPS
+    } else if (lv_tabview_get_tab_active(tabview) == TAB_IDX_MAP) {   // Map tab: track GPS
       mapViewRefresh();
     }
+#ifdef UI_SLOP_OS
+    else if (lv_tabview_get_tab_active(tabview) == SLOP_TAB_HOME) {
+      slopDashboardRefresh(false);
+    }
+#endif
     repeaterTick();
     traceTick();
     _next_status_refresh = millis() + 2000;

@@ -61,8 +61,69 @@ void soundInit() {
 
 bool soundReady() { return snd_ready; }
 
+#ifdef UI_SLOP_OS
+// ---- background clip playback (Slop OS boot sound / meme alerts) ----
+#include "SlopSound.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
+static volatile bool pcm_busy = false;
+static const int16_t* pcm_samples;
+static uint32_t pcm_count, pcm_step;
+static uint16_t pcm_gain;
+
+static void pcmTask(void* arg) {
+  (void) arg;
+  i2s_start(I2S_NUM_0);
+  static int16_t buf[256 * 2];
+  uint32_t src = 0;
+  while (src < pcm_count) {
+    int frames = 0;
+    while (frames < 256 && src < pcm_count) {
+      int32_t v = (int32_t) pcm_samples[src] * pcm_gain / 256;
+      if (v > 32767) v = 32767;
+      if (v < -32768) v = -32768;
+      for (uint32_t r = 0; r < pcm_step && frames < 256; r++) {   // upsample by repeating
+        buf[frames * 2] = (int16_t) v;
+        buf[frames * 2 + 1] = (int16_t) v;
+        frames++;
+      }
+      src++;
+    }
+    size_t written = 0;
+    i2s_write(I2S_NUM_0, buf, frames * 2 * sizeof(int16_t), &written, portMAX_DELAY);
+  }
+  i2s_zero_dma_buffer(I2S_NUM_0);
+  i2s_stop(I2S_NUM_0);
+  pcm_busy = false;
+  vTaskDelete(NULL);
+}
+
+bool soundPcmBusy() { return pcm_busy; }
+
+bool soundPlayPcm(const int16_t* samples, uint32_t count, uint32_t rate, uint16_t gain_q8) {
+  if (!snd_ready || pcm_busy || samples == NULL || count == 0 || rate == 0) return false;
+  pcm_samples = samples;
+  pcm_count = count;
+  pcm_step = SND_SAMPLE_RATE / rate;
+  if (pcm_step < 1) pcm_step = 1;
+  pcm_gain = gain_q8;
+  pcm_busy = true;
+  if (snd_amp_ctl) snd_amp_ctl(true);
+  // core 0, below the main loop: the radio and UI never wait on audio
+  if (xTaskCreatePinnedToCore(pcmTask, "slop_pcm", 3072, NULL, 1, NULL, 0) != pdPASS) {
+    pcm_busy = false;
+    return false;
+  }
+  return true;
+}
+#endif
+
 void soundBeep(int freq_hz, int duration_ms) {
   if (!snd_ready) return;
+#ifdef UI_SLOP_OS
+  if (pcm_busy) return;   // a clip owns the speaker; skip the beep
+#endif
   if (snd_amp_ctl) snd_amp_ctl(true);
   i2s_start(I2S_NUM_0);
   const int total = SND_SAMPLE_RATE * duration_ms / 1000;

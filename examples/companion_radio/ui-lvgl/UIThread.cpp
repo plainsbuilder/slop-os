@@ -22,10 +22,25 @@ static lv_obj_t* qredit_scr;
 static lv_obj_t* qredit_ta;
 static lv_obj_t* qredit_kb;
 
+static const char* const kQrStock[] = {"On my way", "Yes", "No", "Copy that", "At camp, all good"};
+
+#ifdef UI_SLOP_OS
+// the same five replies, run through a large language model
+static const char* const kQrDefaults[] = {
+  "On my way! Let's gooo, shipping it",
+  "Absolutely! Great question, love that",
+  "Respectfully, no. Happy to circle back",
+  "Copy that! Synergizing now",
+  "At camp, vibes immaculate",
+  "As an AI mesh node, I'm doing great",
+};
+#else
+#define kQrDefaults kQrStock
+#endif
+
 static void qrDefaults() {
-  static const char* defs[] = {"On my way", "Yes", "No", "Copy that", "At camp, all good"};
   qr_count = 0;
-  for (auto d : defs) StrHelper::strncpy(qr_texts[qr_count++], d, QR_TEXT_LEN);
+  for (auto d : kQrDefaults) StrHelper::strncpy(qr_texts[qr_count++], d, QR_TEXT_LEN);
 }
 
 void qrLoad() {
@@ -39,6 +54,13 @@ void qrLoad() {
   }
   f.close();
   if (qr_count == 0) qrDefaults();
+#ifdef UI_SLOP_OS
+  // never customised (still the stock five): show the slop set instead. Not
+  // saved, so the normal build keeps the plain ones.
+  bool stock = qr_count == (int) (sizeof(kQrStock) / sizeof(kQrStock[0]));
+  for (int i = 0; stock && i < qr_count; i++) stock = strcmp(qr_texts[i], kQrStock[i]) == 0;
+  if (stock) qrDefaults();
+#endif
 }
 
 static void qrSave() {
@@ -55,6 +77,31 @@ static void thread_back_cb(lv_event_t* e) { ui->closeThread(); }
 static void thread_clear_cb(lv_event_t* e) { ui->clearCurrentThread(); }
 static void thread_route_cb(lv_event_t* e) { ui->openRouteForThread(); }
 static void bubble_retry_cb(lv_event_t* e) { ui->resendMessage((int)(intptr_t) lv_event_get_user_data(e)); }
+
+#ifdef UI_ECHO_COUNTER
+// time label of the bubble the echo counter rides on (rebound each refresh)
+static lv_obj_t* echo_meta_lbl = NULL;
+static char echo_meta_base[16];
+
+static void echoLabel(lv_obj_t* tl, const char* age, int count) {
+  if (count > 0) lv_label_set_text_fmt(tl, "%s\n" LV_SYMBOL_LOOP " %d heard", age, count);
+  else lv_label_set_text(tl, age);
+}
+#endif
+
+#ifdef UI_SLOP_OS
+#define THREAD_PLACEHOLDER "Type something amazing..."
+// the rocket button sends, same as Enter / the keyboard checkmark
+static void send_btn_cb(lv_event_t* e) {
+  const char* txt = lv_textarea_get_text(thread_ta);
+  if (txt != NULL && txt[0] != 0) {
+    ui->sendFromThread(txt);
+    lv_textarea_set_text(thread_ta, "");
+  }
+}
+#else
+#define THREAD_PLACEHOLDER "Message..."
+#endif
 
 static void fmtAge(char* buf, size_t sz, uint32_t ts) {
   long secs = (long) rtc_clock.getCurrentTime() - (long) ts;
@@ -197,6 +244,9 @@ void UITask::buildThreadScr() {
   lv_obj_set_style_radius(hdr, 0, 0);
   lv_obj_set_style_pad_all(hdr, 2, 0);
   lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+#ifdef UI_SLOP_OS
+  slopGradientBg(hdr, SLOP_VIOLET, SLOP_BLUE, LV_GRAD_DIR_HOR);
+#endif
 
   lv_obj_t* back = lv_button_create(hdr);
   lv_obj_set_size(back, 40, 20);
@@ -211,6 +261,11 @@ void UITask::buildThreadScr() {
   lv_label_set_long_mode(thread_title, LV_LABEL_LONG_DOT);
   lv_obj_set_width(thread_title, 106);
   lv_obj_align(thread_title, LV_ALIGN_LEFT_MID, 50, 0);
+#ifdef UI_SLOP_OS
+  lv_obj_set_style_text_font(thread_title, slopFont(18), 0);
+  lv_obj_set_width(thread_title, 76);   // the E2EE badge sits at the top centre
+  lv_obj_align(slopE2eeBadge(hdr), LV_ALIGN_LEFT_MID, 128, 0);
+#endif
 
   thread_sub_lbl = lv_label_create(hdr);
   lv_label_set_text(thread_sub_lbl, "");
@@ -219,6 +274,11 @@ void UITask::buildThreadScr() {
   lv_label_set_long_mode(thread_sub_lbl, LV_LABEL_LONG_CLIP);
   lv_obj_set_width(thread_sub_lbl, 82);
   lv_obj_align(thread_sub_lbl, LV_ALIGN_LEFT_MID, 160, 0);
+#ifdef UI_SLOP_OS
+  lv_obj_set_style_text_font(thread_sub_lbl, slopFontMono(), 0);
+  lv_obj_set_width(thread_sub_lbl, 52);
+  lv_obj_align(thread_sub_lbl, LV_ALIGN_LEFT_MID, 192, 0);
+#endif
 
   lv_obj_t* route_btn = lv_button_create(hdr);
   lv_obj_set_size(route_btn, 34, 20);
@@ -267,7 +327,7 @@ void UITask::buildThreadScr() {
 
   thread_ta = lv_textarea_create(thread_input_row);
   lv_textarea_set_one_line(thread_ta, true);
-  lv_textarea_set_placeholder_text(thread_ta, "Message...");
+  lv_textarea_set_placeholder_text(thread_ta, THREAD_PLACEHOLDER);
   lv_textarea_set_max_length(thread_ta, 110);
   // height = exactly one text line + padding: zero vertical scroll freedom
   lv_obj_set_width(thread_ta, 278);
@@ -281,6 +341,17 @@ void UITask::buildThreadScr() {
   lv_obj_set_style_opa(thread_ta, LV_OPA_TRANSP, LV_PART_CURSOR);
   lv_obj_set_style_opa(thread_ta, LV_OPA_COVER, LV_PART_CURSOR | LV_STATE_FOCUSED);
   lv_obj_add_event_cb(thread_ta, ta_event_cb, LV_EVENT_ALL, NULL);
+#ifdef UI_SLOP_OS
+  lv_obj_set_width(thread_ta, 238);
+  lv_obj_set_style_pad_left(thread_ta, 12, 0);
+  lv_obj_t* send_btn = lv_button_create(thread_input_row);
+  lv_obj_set_size(send_btn, 38, 28);
+  lv_obj_align(send_btn, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_add_event_cb(send_btn, send_btn_cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* send_lbl = lv_label_create(send_btn);
+  lv_label_set_text(send_lbl, LV_SYMBOL_RIGHT);
+  lv_obj_center(send_lbl);
+#endif
 
   thread_kb = lv_keyboard_create(thread_scr);
   lv_keyboard_set_textarea(thread_kb, thread_ta);
@@ -428,7 +499,7 @@ void UITask::openThread(const uint8_t key[6], const char* name) {
   _thread_is_console = false;
   StrHelper::strncpy(_thread_name, name, sizeof(_thread_name));
   lv_label_set_text(thread_title, name);
-  lv_textarea_set_placeholder_text(thread_ta, "Message...");
+  lv_textarea_set_placeholder_text(thread_ta, THREAD_PLACEHOLDER);
   lv_obj_remove_flag(thread_qr_btn, LV_OBJ_FLAG_HIDDEN);
   refreshThread();
   lv_obj_remove_flag(thread_scr, LV_OBJ_FLAG_HIDDEN);
@@ -454,6 +525,9 @@ void UITask::closeThread() {
 
 void UITask::refreshThread() {
   lv_obj_clean(thread_msgs);
+#ifdef UI_ECHO_COUNTER
+  echo_meta_lbl = NULL;
+#endif
 
   int count = 0;
   while (chatStoreGet(_thread_key, count) != NULL && count < CHAT_STORE_SIZE) count++;
@@ -470,24 +544,54 @@ void UITask::refreshThread() {
     lv_obj_set_style_pad_all(row, 0, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+#ifdef UI_SLOP_OS
+    // everything centred, including chat messages that should be left-aligned
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 4, 0);
+    lv_obj_set_style_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_fade_in(row, 350, k < 8 ? (uint32_t)(7 - k) * 60 : 0);   // every bubble fades in
+#else
     lv_obj_set_flex_align(row, m->outgoing ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+#endif
 
     char age[16];
     fmtAge(age, sizeof(age), m->timestamp);
     if (m->outgoing) {   // time sits left of an outgoing (right-aligned) bubble
       lv_obj_t* tl = lv_label_create(row);
       lv_label_set_text(tl, age);
+#ifdef UI_ECHO_COUNTER
+      if (m->timestamp == _echo_msg_ts && millis() <= _echo_window_end) {
+        echo_meta_lbl = tl;   // repeat-echo counter rides on this label
+        StrHelper::strncpy(echo_meta_base, age, sizeof(echo_meta_base));
+        echoLabel(tl, age, _echo_count);
+      }
+#endif
+#ifdef UI_SLOP_OS
+      lv_obj_set_style_text_font(tl, slopFont(11), 0);
+#else
       lv_obj_set_style_text_font(tl, &lv_font_montserrat_12, 0);
+#endif
       lv_obj_set_style_text_color(tl, lv_color_hex(COL_MUTED), 0);
     }
 
     lv_obj_t* bubble = lv_label_create(row);
     if (m->outgoing && m->status != MSG_STATUS_NONE) {
-      if (m->status == MSG_STATUS_PENDING && millis() > m->timeout_at) m->status = MSG_STATUS_NO_ACK;
+      if (m->status == MSG_STATUS_PENDING && millis() > m->timeout_at) {
+        m->status = MSG_STATUS_NO_ACK;
+#ifdef UI_SLOP_OS
+        slopAch(slopach::Event::Failed, 0);   // hallucination detected
+#endif
+      }
       const char* mark = m->status == MSG_STATUS_DELIVERED ? LV_SYMBOL_OK
                        : m->status == MSG_STATUS_PENDING ? LV_SYMBOL_REFRESH : LV_SYMBOL_WARNING;
+#ifdef UI_SLOP_OS
+      // the green check only where it is true; pending and failed keep their own mark
+      if (m->status == MSG_STATUS_DELIVERED) lv_label_set_text_fmt(bubble, "%s " E_CHECK, m->text);
+      else lv_label_set_text_fmt(bubble, "%s %s", m->text, mark);
+#else
       lv_label_set_text_fmt(bubble, "%s %s", m->text, mark);
+#endif
       if (m->status == MSG_STATUS_NO_ACK) {   // tap to resend
         lv_obj_add_flag(bubble, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(bubble, bubble_retry_cb, LV_EVENT_CLICKED, (void*)(intptr_t)k);
@@ -501,19 +605,41 @@ void UITask::refreshThread() {
     lv_obj_set_style_bg_color(bubble, lv_color_hex(m->outgoing ? COL_ACCENT_D : COL_CARD), 0);
     lv_obj_set_style_radius(bubble, 8, 0);
     lv_obj_set_style_pad_all(bubble, 6, 0);
+#ifdef UI_SLOP_OS
+    lv_obj_set_style_radius(bubble, 16, 0);
+    lv_obj_set_style_pad_hor(bubble, 10, 0);
+    lv_obj_set_style_max_width(bubble, 220, 0);
+    if (m->outgoing) slopGradientBg(bubble, SLOP_VIOLET, SLOP_BLUE, LV_GRAD_DIR_HOR);
+#endif
 
     if (!m->outgoing) {   // time sits right of an incoming bubble
       lv_obj_t* tl = lv_label_create(row);
       lv_label_set_text(tl, age);
+#ifdef UI_SLOP_OS
+      lv_obj_set_style_text_font(tl, slopFont(11), 0);
+#else
       lv_obj_set_style_text_font(tl, &lv_font_montserrat_12, 0);
+#endif
       lv_obj_set_style_text_color(tl, lv_color_hex(COL_MUTED), 0);
     }
   }
+#ifdef UI_SLOP_OS
+  if (count == 0) slopEmptyState(thread_msgs);
+  slopTypingDots(thread_msgs);   // someone is always typing
+  lv_obj_update_layout(thread_msgs);   // scroll against the real content height
+#endif
   lv_obj_scroll_to_y(thread_msgs, LV_COORD_MAX, LV_ANIM_OFF);
 }
 
 void UITask::sendFromThread(const char* text) {
   uint32_t timestamp = rtc_clock.getCurrentTime();
+  bool sent = false;
+#ifdef UI_ECHO_COUNTER
+  // fresh echo window for this send; the counter rides on the new bubble
+  _echo_count = 0;
+  _echo_window_end = millis() + 60000;
+  _echo_msg_ts = timestamp;
+#endif
 
   if (_thread_is_console) {   // repeater terminal: everything is a CLI command
     ContactInfo* c = the_mesh.lookupContactByPubKey(_thread_key, 6);
@@ -534,6 +660,7 @@ void UITask::sendFromThread(const char* text) {
     if (!the_mesh.getChannel(_thread_channel_idx, ch) || ch.name[0] == 0) return;
     if (the_mesh.sendGroupMessage(timestamp, ch.channel, _node_prefs->node_name, text, strlen(text))) {
       chatStorePush(_thread_key, true, timestamp, text);
+      sent = true;
     } else {
       showToast("Send failed");
     }
@@ -545,6 +672,7 @@ void UITask::sendFromThread(const char* text) {
     if (result == MSG_SEND_FAILED) {
       showToast("Send failed");
     } else {
+      sent = true;
       ChatMsg* m = chatStorePush(_thread_key, true, timestamp, text);
       if (m != NULL && expected_ack != 0) {
         m->status = MSG_STATUS_PENDING;
@@ -558,6 +686,18 @@ void UITask::sendFromThread(const char* text) {
     }
   }
   refreshThread();
+#ifdef UI_SLOP_OS
+  if (sent) {
+    slopConfetti();
+    showToast("Message sent successfully! " E_PARTY);
+    slopAch(_thread_is_channel ? slopach::Event::ChannelSent : slopach::Event::DmSent, (uint32_t) strlen(text));
+    slopGameStart();   // the message is already on its way; this is just for fun
+  } else {
+    slopAch(slopach::Event::Failed, 0);
+  }
+#else
+  (void) sent;
+#endif
 }
 
 void UITask::updateThreadSubtitle() {
@@ -605,6 +745,17 @@ void UITask::showIncoming(const uint8_t* key, const char* from_name, const char*
   }
   refreshStatusBar();
 }
+
+#ifdef UI_ECHO_COUNTER
+void UITask::onEchoHeard() {
+  if (millis() > _echo_window_end) return;   // stale echo, window closed
+  _echo_count++;
+#ifdef UI_SLOP_OS
+  slopAch(slopach::Event::Echo, 0);
+#endif
+  if (echo_meta_lbl != NULL) echoLabel(echo_meta_lbl, echo_meta_base, _echo_count);
+}
+#endif
 
 bool threadOpen() {
   return thread_scr != NULL && !lv_obj_has_flag(thread_scr, LV_OBJ_FLAG_HIDDEN);

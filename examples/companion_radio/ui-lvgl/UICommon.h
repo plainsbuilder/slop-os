@@ -12,7 +12,18 @@
 #include <helpers/ui/Sound.h>
 #include "SettingsUI.h"
 
+#include "SlopOS.h"
+
 // theme
+#ifdef UI_SLOP_OS
+#define COL_BG       SLOP_BG
+#define COL_CARD     SLOP_CARD
+#define COL_ACCENT   SLOP_VIOLET
+#define COL_ACCENT_D SLOP_BLUE
+#define COL_TXT      SLOP_TEXT
+#define COL_MUTED    SLOP_TEXT_2
+#define COL_WARN     0xFFA030
+#else
 #define COL_BG       0x0A1020   // deep navy
 #define COL_CARD     0x16233B   // panel/card
 #define COL_ACCENT   0x58B4FF   // meshcore sky blue
@@ -20,6 +31,7 @@
 #define COL_TXT      0xE8ECF2
 #define COL_MUTED    0x8FA3BF
 #define COL_WARN     0xFFA030
+#endif
 
 // device name on the splash and About screens
 #if defined(LILYGO_TDECK)
